@@ -242,31 +242,28 @@
           transition: max-height 0.2s ease-out;
         }
 
-        #icon-list {
+        #icon-list,
+        #all-icon-list {
           list-style-type: none;
-          padding: 0;
-          columns: 2;
-          -webkit-columns: 2;
-          -moz-columns: 2;
+          padding: 8px 0;
+          margin: 0;
+          display: flex;
+          flex-wrap: wrap;
+          justify-content: center;
+          gap: 8px;
         }
 
-        @media (max-width: 600px) {
-          #icon-list {
-            columns: 1;
-            -webkit-columns: 1;
-            -moz-columns: 1;
-          }
-        }
-
-        #icon-list li {
+        #icon-list li,
+        #all-icon-list li {
             display: flex;
             align-items: center;
-            margin-bottom: 5px;
+            margin: 0;
         }
 
-        #icon-list img {
-            margin-right: 1em;
+        #icon-list img,
+        #all-icon-list img {
             height: 50px;
+            border-radius: 8px;
         }
 
         @keyframes flashRed {
@@ -280,37 +277,15 @@
         }
         .btn-container {margin-top:10px;}
 
-        #all-icon-list {
-          list-style-type: none;
-          padding: 0;
-          columns: 2;
-          -webkit-columns: 2;
-          -moz-columns: 2;
-        }
-
-        @media (max-width: 600px) {
-          #all-icon-list {
-            columns: 1;
-            -webkit-columns: 1;
-            -moz-columns: 1;
-          }
-        }
-
-        #all-icon-list li {
-            display: flex;
-            align-items: center;
-            margin-bottom: 5px;
-        }
-
-        #all-icon-list img {
-            margin-right: 10px;
-            height: 50px;
+        .card {
+            overflow: hidden;
         }
 
         .card img {
             max-width: 100%;
             max-height: 100%;
             object-fit: contain;
+            border-radius: 10px;
         }
 
         /* Ensure proper centering and sizing for card images */
@@ -332,7 +307,7 @@
 <body>
 
 <header>
-    <h1><a href="https://ko-fi.com/pjeaje"><span class="animate-letter">M</span>atch<span class="animate-letter">M</span>emory</a></h1>
+    <h1><span class="animate-letter">F</span>ace<span class="animate-letter">M</span>atch</h1>
 </header>
 
 <div id="controls">
@@ -372,9 +347,6 @@
     <span><i class="material-icons">layers</i> <span id="sets">0</span>/<span id="total-sets">0</span></span>
     <span><i class="material-icons">timer</i> <span id="timer">00:00</span></span>
 </div>
-
-<script type='text/javascript' src='https://storage.ko-fi.com/cdn/widget/Widget_2.js'></script><script type='text/javascript'>kofiwidget2.init('Buy me a Ko-fi', '#008a09', 'Z8Z6P25B8');kofiwidget2.draw();
-</script>
 
 <div class="accordion">
   <button class="accordion-btn">Images Used</button>
@@ -426,10 +398,7 @@ function populateAllImagesList() {
         allImageList.appendChild(li);
     });
 
-    const accordionContent = allImageList.closest('.accordion-content');
-    if (accordionContent.style.maxHeight) {
-        accordionContent.style.maxHeight = accordionContent.scrollHeight + "px";
-    }
+    refreshOpenAccordions();
 }
 
 document.getElementById('reset-game-btn').addEventListener('click', function() {
@@ -490,11 +459,11 @@ function saveGame() {
     url.searchParams.set('state', gameStateString);
     const newUrl = url.href;
     
-    const shareText = `I've played MatchMemory!\nMoves: ${attempts}\nSets: ${matchedSets}/${totalSets}\nTime: ${document.getElementById('timer').textContent}\nCan you beat my score?\n`;
+    const shareText = `I've played FaceMatch!\nMoves: ${attempts}\nSets: ${matchedSets}/${totalSets}\nTime: ${document.getElementById('timer').textContent}\nCan you beat my score?\n`;
 
     if (navigator.share) {
         navigator.share({
-            title: 'MatchMemory Game',
+            title: 'FaceMatch Game',
             text: shareText,
             url: newUrl
         }).then(() => {
@@ -576,10 +545,7 @@ function updateImageList() {
         imageList.appendChild(li);
     });
 
-    const accordionContent = document.querySelector('.accordion-content');
-    if (accordionContent.style.maxHeight) {
-        accordionContent.style.maxHeight = accordionContent.scrollHeight + "px";
-    }
+    refreshOpenAccordions();
 }
 
 function shuffle(array) {
@@ -795,6 +761,14 @@ function resetGame(partial = false) {
     updateScore();
 }
 
+function refreshOpenAccordions() {
+    document.querySelectorAll('.accordion-content').forEach(content => {
+        if (content.style.maxHeight) {
+            content.style.maxHeight = content.scrollHeight + "px";
+        }
+    });
+}
+
 function setupAccordion() {
     const accordions = document.querySelectorAll(".accordion-btn");
     accordions.forEach(acc => {
@@ -808,6 +782,7 @@ function setupAccordion() {
             }
         });
     });
+    window.addEventListener('resize', refreshOpenAccordions);
 }
 
 window.onload = function() {
