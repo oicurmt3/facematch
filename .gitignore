@@ -8,3 +8,12 @@ error_log
 .DS_Store
 Thumbs.db
 desktop.ini
+
+data/*
+!data/.htaccess
+!data/games/
+data/games/*
+!data/games/.htaccess
+!data/rate/
+data/rate/*
+!data/rate/.htaccess

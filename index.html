@@ -157,6 +157,13 @@
             width: 100%;
         }
 
+        #challenge {
+            margin: 8px 0 0;
+            font-size: 0.95em;
+            color: #555;
+            text-align: center;
+        }
+
         #game-board {
             display: grid;
             gap: 8px;
@@ -347,6 +354,7 @@
     <span><i class="material-icons">layers</i> <span id="sets">0</span>/<span id="total-sets">0</span></span>
     <span><i class="material-icons">timer</i> <span id="timer">00:00</span></span>
 </div>
+<p id="challenge" hidden></p>
 
 <div class="accordion">
   <button class="accordion-btn">Images Used</button>
@@ -385,6 +393,8 @@ let timerInterval;
 let gameEnded = false;
 let manualFlipMode = false;
 let gameId = null;
+let csrfToken = '';
+let challengeScore = null;
 
 function populateAllImagesList() {
     const allImageList = document.getElementById('all-icon-list');
@@ -428,12 +438,6 @@ document.getElementById('speed').addEventListener('change', function() {
 document.addEventListener('click', function(event) {
     if (event.target.id === 'share-game-btn') {
         saveGame();
-        if (!navigator.share) {
-            event.target.textContent = 'Game Details Copied!';
-            setTimeout(() => {
-                event.target.textContent = 'Share';
-            }, 2000);
-        }
     }
 });
 
@@ -445,20 +449,82 @@ function endGame() {
     });
 }
 
-function saveGame() {
-    const speed = document.getElementById('speed').value;
-    const gameState = {
+async function getCsrfToken() {
+    if (csrfToken) {
+        return csrfToken;
+    }
+    const res = await fetch('api.php?action=csrf', { credentials: 'same-origin' });
+    const data = await res.json();
+    if (!data.ok || !data.csrf) {
+        throw new Error('Could not start a secure share.');
+    }
+    csrfToken = data.csrf;
+    return csrfToken;
+}
+
+function currentGamePayload() {
+    return {
         g: gridSize,
         m: matchMode,
         i: imageSet,
-        s: speed,
-        id: gameId
+        s: document.getElementById('speed').value
     };
-    const gameStateString = btoa(JSON.stringify(gameState));
+}
+
+function currentScorePayload() {
+    return {
+        moves: attempts,
+        sets: matchedSets,
+        time: document.getElementById('timer').textContent
+    };
+}
+
+function shareUrlForId(id) {
     const url = new URL(window.location.href);
-    url.searchParams.set('state', gameStateString);
-    const newUrl = url.href;
-    
+    url.search = '';
+    url.searchParams.set('g', id);
+    return url.href;
+}
+
+function fallbackShareUrl() {
+    const gameState = currentGamePayload();
+    gameState.id = gameId;
+    const url = new URL(window.location.href);
+    url.search = '';
+    url.searchParams.set('state', btoa(JSON.stringify(gameState)));
+    return url.href;
+}
+
+async function saveGame() {
+    const shareBtn = document.getElementById('share-game-btn');
+    shareBtn.disabled = true;
+    let newUrl = '';
+    try {
+        const token = await getCsrfToken();
+        const res = await fetch('api.php?action=save', {
+            method: 'POST',
+            credentials: 'same-origin',
+            headers: {
+                'Content-Type': 'application/json',
+                'X-CSRF-Token': token
+            },
+            body: JSON.stringify({
+                game: currentGamePayload(),
+                score: currentScorePayload()
+            })
+        });
+        const data = await res.json();
+        if (!data.ok || !data.id) {
+            throw new Error(data.error || 'Could not save the game.');
+        }
+        gameId = data.id;
+        newUrl = shareUrlForId(data.id);
+    } catch (err) {
+        newUrl = fallbackShareUrl();
+    } finally {
+        shareBtn.disabled = false;
+    }
+
     const shareText = `I've played FaceMatch!\nMoves: ${attempts}\nSets: ${matchedSets}/${totalSets}\nTime: ${document.getElementById('timer').textContent}\nCan you beat my score?\n`;
 
     if (navigator.share) {
@@ -472,12 +538,15 @@ function saveGame() {
     } else {
         const fullMessage = `${shareText}\n\nPlay here: ${newUrl}`;
         navigator.clipboard.writeText(fullMessage).then(function() {
-            alert('Game saved! The game details have been copied to your clipboard.\n\nYou can use this to share with a friend or to continue the game later.');
+            shareBtn.textContent = 'Game Details Copied!';
+            setTimeout(() => {
+                shareBtn.textContent = 'Share';
+            }, 2000);
         }, function() {
             alert('Game saved! You can use this text to share with a friend or to continue the game later:\n\n' + fullMessage);
         });
     }
-    
+
     history.pushState(null, '', newUrl);
 }
 
@@ -694,44 +763,79 @@ function updateTimer() {
     document.getElementById('timer').textContent = `${minutes}:${seconds}`;
 }
 
-function loadGameFromURL() {
+function showChallenge(score) {
+    const el = document.getElementById('challenge');
+    challengeScore = score || null;
+    if (!score) {
+        el.hidden = true;
+        el.textContent = '';
+        return;
+    }
+    el.hidden = false;
+    const moveLabel = score.moves === 1 ? 'move' : 'moves';
+    el.textContent = `Beat ${score.moves} ${moveLabel} · ${score.sets}/${score.total} · ${score.time}`;
+}
+
+function applyGameState(gameState, score) {
+    gridSize = gameState.g;
+    matchMode = gameState.m;
+    imageSet = gameState.i;
+    const speed = gameState.s;
+    gameId = gameState.id || gameId;
+
+    document.getElementById('grid-size').value = gridSize;
+    updateMatchModeOptions();
+    document.getElementById('match-mode').value = matchMode.toString();
+    document.getElementById('speed').value = speed;
+    manualFlipMode = speed === 'manual';
+
+    isLoading = true;
+    createBoard();
+    isLoading = false;
+
+    updateImageList();
+
+    attempts = 0;
+    matchedSets = 0;
+    document.getElementById('timer').textContent = '00:00';
+    updateScore();
+
+    gameEnded = false;
+    speedLocked = false;
+    document.getElementById('speed').disabled = false;
+    startTime = null;
+
+    const [rows, cols] = gridSize.split('x').map(Number);
+    const totalCards = rows * cols;
+    totalSets = totalCards / matchMode;
+    document.getElementById('total-sets').textContent = totalSets;
+    showChallenge(score);
+}
+
+async function loadGameFromURL() {
     const urlParams = new URLSearchParams(window.location.search);
+    const shortId = urlParams.get('g');
+    if (shortId) {
+        try {
+            const res = await fetch('api.php?action=load&id=' + encodeURIComponent(shortId), { credentials: 'same-origin' });
+            const data = await res.json();
+            if (!data.ok || !data.game) {
+                alert(data.error || 'That shared game has expired or was not found. Starting a new game.');
+                return;
+            }
+            data.game.id = data.id;
+            applyGameState(data.game, data.score);
+        } catch (e) {
+            console.error('Could not load shared game', e);
+            alert('Could not load that shared game. Starting a new game.');
+        }
+        return;
+    }
+
     const gameStateString = urlParams.get('state');
     if (gameStateString) {
         try {
-            const gameState = JSON.parse(atob(gameStateString));
-            gridSize = gameState.g;
-            matchMode = gameState.m;
-            imageSet = gameState.i;
-            const speed = gameState.s;
-            gameId = gameState.id;
-
-            document.getElementById('grid-size').value = gridSize;
-            updateMatchModeOptions();
-            document.getElementById('match-mode').value = matchMode.toString();
-            document.getElementById('speed').value = speed;
-            manualFlipMode = speed === 'manual';
-
-            isLoading = true;
-            createBoard();
-            isLoading = false;
-            
-            updateImageList();
-            
-            attempts = 0;
-            matchedSets = 0;
-            document.getElementById('timer').textContent = '00:00';
-            updateScore();
-            
-            gameEnded = false;
-            speedLocked = false;
-            document.getElementById('speed').disabled = false;
-            startTime = null;
-
-            const [rows, cols] = gridSize.split('x').map(Number);
-            const totalCards = rows * cols;
-            totalSets = totalCards / matchMode;
-            document.getElementById('total-sets').textContent = totalSets;
+            applyGameState(JSON.parse(atob(gameStateString)), null);
         } catch (e) {
             console.error('Invalid game state in URL', e);
         }
@@ -756,6 +860,7 @@ function resetGame(partial = false) {
         
         const baseUrl = window.location.href.split('?')[0];
         window.history.pushState({}, document.title, baseUrl);
+        showChallenge(null);
     }
 
     updateScore();
@@ -785,9 +890,9 @@ function setupAccordion() {
     window.addEventListener('resize', refreshOpenAccordions);
 }
 
-window.onload = function() {
+window.onload = async function() {
     updateMatchModeOptions();
-    loadGameFromURL();
+    await loadGameFromURL();
     if (imageSet.length === 0) {
         resetGame();
     }
