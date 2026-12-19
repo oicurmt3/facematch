@@ -1,0 +1,10 @@
+config*.php
+!config.example.php
+*.sql
+*.log
+error_log
+.env
+.env.*
+.DS_Store
+Thumbs.db
+desktop.ini
